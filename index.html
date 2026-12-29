@@ -1237,9 +1237,9 @@
         </label>
       </div>
 
-      <!-- Aviso: somente a Legenda DomaTube fica ativa -->
+      <!-- Aviso inteligente: DomaTube exclusiva quando houver letra/SRT; CC reserva nos demais vídeos -->
       <div class="mb-3 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-snug">
-        A legenda nativa do YouTube foi desativada para não duplicar embaixo. Só a <strong>Legenda DomaTube</strong> aparece no vídeo com a cor, tamanho, fundo e posição que você escolher.
+        Quando o vídeo tem <strong>letra automática</strong> ou arquivo <strong>.SRT/.VTT/.LRC</strong>, a legenda nativa do YouTube fica desligada e só a <strong>Legenda DomaTube</strong> (com sua cor e tamanho) aparece. Nos vídeos comuns sem letra, a <strong>CC do YouTube</strong> entra como reserva para não ficar sem legenda.
       </div>
 
       <!-- Cor do texto -->
@@ -1557,7 +1557,8 @@
       speedIdx: 1,
       tabCache: {},
       playlistsCache: null,
-      captionsOn: sGet('dt_captions_on', '0') === '1',
+      captionsOn: false,
+      ytFallbackCc: true,
       repeatOne: false,
       sleepEndsAt: 0,
       sleepInterval: null,
@@ -1776,18 +1777,18 @@
             try {
               ev.target.setPlaybackQuality(state.quality);
               ev.target.setPlaybackRate(SPEEDS[state.speedIdx]);
-              disableYouTubeNativeCaptions(ev.target);
+              syncCaptionSourceExclusivity(ev.target);
               ev.target.playVideo();
             } catch (e) {}
             setPlayIcon(true);
             startProgLoop();
           },
           onApiChange: (ev) => {
-            disableYouTubeNativeCaptions(ev?.target);
+            syncCaptionSourceExclusivity(ev?.target);
           },
           onStateChange: (ev) => {
             if (ev.data === YT.PlayerState.PLAYING) {
-              disableYouTubeNativeCaptions(ev.target);
+              syncCaptionSourceExclusivity(ev.target);
               setPlayIcon(true);
               startProgLoop();
             }
@@ -1879,8 +1880,30 @@
       try { p.unloadModule?.('captions'); } catch (e) {}
       try { p.unloadModule?.('cc'); } catch (e) {}
     }
+    function enableYouTubeNativeCaptions(target = null) {
+      const p = target || state.ytPlayer;
+      if (!p) return;
+      try { p.loadModule?.('captions'); } catch (e) {}
+      try { p.setOption?.('captions', 'track', { languageCode: 'pt' }); } catch (e) {}
+    }
+    function syncCaptionSourceExclusivity(target = null) {
+      const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0 && typeof capStyle !== 'undefined' && !!capStyle.enabled);
+      if (hasCustom) {
+        // Tem legenda DomaTube carregada -> desliga a nativa do YouTube para NÃO duplicar
+        state.captionsOn = false;
+        disableYouTubeNativeCaptions(target);
+      } else if (typeof capStyle !== 'undefined' && !!capStyle.enabled && state.ytFallbackCc) {
+        // Não achou letra/SRT para este vídeo -> usa a CC nativa do YouTube como reserva
+        state.captionsOn = true;
+        enableYouTubeNativeCaptions(target);
+      } else {
+        state.captionsOn = false;
+        disableYouTubeNativeCaptions(target);
+      }
+    }
     function updateCaptionsUI() {
-      const on = (typeof capStyle !== 'undefined' && !!capStyle.enabled);
+      const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0);
+      const on = (typeof capStyle !== 'undefined' && !!capStyle.enabled) && (hasCustom || !!state.captionsOn);
       ['ccTopBtn', 'ccFsBtn', 'ccBarBtn'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -1888,31 +1911,46 @@
       });
       const st = document.getElementById('ccSheetStatus');
       if (st) {
-        st.textContent = on ? 'Legenda DomaTube ativa' : 'Desativada';
+        if (!on) st.textContent = 'Desativada';
+        else if (hasCustom) st.textContent = 'Legenda DomaTube ativa';
+        else st.textContent = 'CC do YouTube (reserva)';
         st.classList.toggle('text-[#22c55e]', on);
         st.classList.toggle('text-neutral-400', !on);
       }
     }
     function applyCaptionsToPlayer() {
-      // Sempre mantém a legenda nativa do YouTube desligada para só aparecer a legenda DomaTube
-      state.captionsOn = false;
-      sSet('dt_captions_on', '0');
-      disableYouTubeNativeCaptions();
+      syncCaptionSourceExclusivity();
+      updateCaptionsUI();
     }
     function toggleCaptions() {
-      disableYouTubeNativeCaptions();
-      if (typeof capStyle !== 'undefined') {
-        capStyle.enabled = !capStyle.enabled;
+      if (typeof capStyle === 'undefined') return;
+      const hasCustom = Array.isArray(capCues) && capCues.length > 0;
+      const isCurrentlyOn = !!capStyle.enabled && (hasCustom || !!state.captionsOn);
+      if (isCurrentlyOn) {
+        capStyle.enabled = false;
+        state.captionsOn = false;
+        disableYouTubeNativeCaptions();
         saveCapStyle();
         applyCapStyleToDOM();
         updateCaptionsUI();
-        if (capStyle.enabled && (!capCues || !capCues.length) && state.currentVideo) {
-          autoFetchSyncedLyrics(false);
+        toast('Legendas desativadas');
+      } else {
+        capStyle.enabled = true;
+        saveCapStyle();
+        if (hasCustom) {
+          disableYouTubeNativeCaptions();
+          applyCapStyleToDOM();
+          updateCaptionsUI();
+          toast('Legenda DomaTube ativada');
+        } else {
+          state.ytFallbackCc = true;
+          enableYouTubeNativeCaptions();
+          applyCapStyleToDOM();
+          updateCaptionsUI();
+          if (state.currentVideo) autoFetchSyncedLyrics(false);
+          toast('Legenda ativada (CC automática se não houver letra)');
         }
-        toast(capStyle.enabled ? 'Legenda DomaTube ativada' : 'Legenda DomaTube desativada');
-        return;
       }
-      toast('Use o botão Legenda Pro para configurar');
     }
 
     function syncSpeedUI() {
@@ -4567,14 +4605,36 @@
         .trim();
     }
 
+    function buildTrackQueryVariants(title, channel) {
+      const base = cleanTrackQuery(title, channel);
+      const variants = [];
+      const add = (s) => {
+        const c = String(s || '').replace(/\s+/g, ' ').trim();
+        if (c && c.length >= 2 && !variants.includes(c)) variants.push(c);
+      };
+      add(base);
+      // Tenta separar título por "-", "|", ":" ou "•" (ex.: "Artista - Música")
+      const parts = String(title || '').split(/[-|•:–—]/).map(p => cleanTrackQuery(p, '')).filter(p => p.length >= 3);
+      if (parts.length >= 2) {
+        add(`${parts[0]} ${parts[1]}`);
+        add(parts[0]);
+        add(parts[1]);
+      }
+      const chClean = cleanTrackQuery(channel, '');
+      if (chClean && parts[0]) add(`${chClean} ${parts[0]}`);
+      return variants.slice(0, 4);
+    }
+
     function onVideoChangeCaptions(v) {
       capCues = [];
       capLastIdx = -1;
       capSourceName = '';
       document.getElementById('dtCustomCaptionOverlay')?.classList.add('hidden');
+      disableYouTubeNativeCaptions();
       updateCapSourceStatus();
+      updateCaptionsUI();
       if (capStyle.enabled && v?.title) {
-        // Busca automaticamente letra sincronizada (ótimo para músicas/clipes)
+        // Busca letra sincronizada primeiro; se não existir, ativa CC do YouTube como reserva
         autoFetchSyncedLyrics(false);
       }
     }
@@ -4582,29 +4642,50 @@
     async function autoFetchSyncedLyrics(showToast = false) {
       const v = state.currentVideo;
       if (!v) return;
-      const q = cleanTrackQuery(v.title, v.channel);
-      if (!q) return;
+      const variants = buildTrackQueryVariants(v.title, v.channel);
+      if (!variants.length) return;
       if (showToast) { updateCapSourceStatus('Buscando letra sincronizada...'); toast('Buscando letra sincronizada...'); }
       try {
-        const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-        if (!res.ok) throw new Error('Falha');
-        const list = await res.json();
-        const match = (list || []).find(it => it.syncedLyrics) || null;
-        if (match && match.syncedLyrics && state.currentVideo?.id === v.id) {
+        let match = null;
+        let usedQ = variants[0];
+        for (const q of variants) {
+          if (state.currentVideo?.id !== v.id) return;
+          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
+          if (!res.ok) continue;
+          const list = await res.json();
+          const found = (list || []).find(it => it && it.syncedLyrics);
+          if (found) { match = found; usedQ = q; break; }
+        }
+        if (state.currentVideo?.id !== v.id) return;
+        if (match && match.syncedLyrics) {
           capCues = parseLRC(match.syncedLyrics);
-          capSourceName = `Letra auto: ${match.trackName || q}`;
+          capSourceName = `Letra auto: ${match.trackName || usedQ}`;
           capLastIdx = -1;
+          disableYouTubeNativeCaptions();
+          state.captionsOn = false;
           updateCapSourceStatus();
-          if (showToast) toast('Letra sincronizada carregada!');
-        } else if (showToast) {
-          updateCapSourceStatus('Não achamos letra automática — importe um .SRT/.VTT');
-          toast('Sem letra automática para este vídeo');
+          updateCaptionsUI();
+          if (showToast) toast('Letra sincronizada carregada (YouTube CC desligada)!');
+        } else {
+          // Sem letra sincronizada -> ativa CC nativa do YouTube automaticamente como reserva
+          if (capStyle.enabled && state.ytFallbackCc) {
+            state.captionsOn = true;
+            enableYouTubeNativeCaptions();
+            updateCapSourceStatus('Sem letra para este vídeo — usando CC do YouTube');
+            updateCaptionsUI();
+          } else {
+            updateCapSourceStatus('Não achamos letra automática — importe um .SRT/.VTT');
+          }
+          if (showToast) toast('Sem letra DomaTube — usando CC do YouTube se disponível');
         }
       } catch (e) {
-        if (showToast) {
-          updateCapSourceStatus('Erro ao buscar letra agora');
-          toast('Erro ao buscar letra');
+        if (capStyle.enabled && state.ytFallbackCc && state.currentVideo?.id === v.id) {
+          state.captionsOn = true;
+          enableYouTubeNativeCaptions();
+          updateCapSourceStatus('Sem letra disponível — usando CC do YouTube');
+          updateCaptionsUI();
         }
+        if (showToast) toast('Erro ao buscar letra — usando CC do YouTube');
       }
     }
 
@@ -4619,9 +4700,12 @@
         capSourceName = file.name;
         capLastIdx = -1;
         capStyle.enabled = true;
+        state.captionsOn = false;
+        disableYouTubeNativeCaptions();
         saveCapStyle();
         applyCapStyleToDOM();
         updateCapSourceStatus();
+        updateCaptionsUI();
         toast(`Legenda carregada (${parsed.length} linhas)!`);
       };
       reader.readAsText(file, 'utf-8');
@@ -4636,9 +4720,12 @@
       capSourceName = 'Texto colado';
       capLastIdx = -1;
       capStyle.enabled = true;
+      state.captionsOn = false;
+      disableYouTubeNativeCaptions();
       saveCapStyle();
       applyCapStyleToDOM();
       updateCapSourceStatus();
+      updateCaptionsUI();
       toast(`Legenda aplicada (${parsed.length} linhas)!`);
     }
 

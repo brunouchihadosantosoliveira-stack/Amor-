@@ -1580,45 +1580,81 @@
     const getOAuth = () => sGet(KEYS.OAUTH, '').trim() || DEFAULT_OAUTH_CLIENT_ID;
     const saveAvatars = () => sSet(KEYS.AVATARS, JSON.stringify(state.avatars));
 
-    // Cache real da API com TTL + histórico persistente de vídeos já vistos (evita repetir na atualização)
-    const SEEN_KEY = 'dt_seen_feed_v1';
+    // Controle estrito de vídeos já exibidos: atualizar a página ou o feed NUNCA repete vídeos anteriores
+    const SEEN_KEY = 'dt_seen_feed_v2';
+    const LAST_BATCH_KEY = 'dt_last_batch_ids_v1';
     const REFRESH_ROUND_KEY = 'dt_refresh_round_v1';
     const HOME_CACHE_TS_KEY = 'dt_instant_home_ts_v1';
+    const MAX_SEEN_IDS = 1500;
     state.likeCountMap = state.likeCountMap || {};
     state.historyDepth = 0;
 
     function loadSeenSet() {
       try { return new Set(JSON.parse(sGet(SEEN_KEY, '[]')) || []); } catch (e) { return new Set(); }
     }
+    function loadLastBatchSet() {
+      try { return new Set(JSON.parse(sGet(LAST_BATCH_KEY, '[]')) || []); } catch (e) { return new Set(); }
+    }
     function persistSeenSet(set) {
-      try { sSet(SEEN_KEY, JSON.stringify([...set].slice(-180))); } catch (e) {}
+      try { sSet(SEEN_KEY, JSON.stringify([...set].slice(-MAX_SEEN_IDS))); } catch (e) {}
+    }
+    function persistLastBatch(ids) {
+      try { sSet(LAST_BATCH_KEY, JSON.stringify([...new Set(ids)].slice(0, 120))); } catch (e) {}
     }
     state.seenFeedIds = loadSeenSet();
+    state.lastBatchIds = loadLastBatchSet();
     state.refreshRound = Number(sGet(REFRESH_ROUND_KEY, '0')) || 0;
 
-    function markVideosSeen(list) {
+    function markVideosSeen(list, updateLastBatch = false) {
       if (!Array.isArray(list) || !list.length) return;
-      list.forEach(v => { if (v && v.id) state.seenFeedIds.add(v.id); });
+      const ids = [];
+      list.forEach(v => {
+        const id = typeof v === 'string' ? v : v?.id;
+        if (id) {
+          state.seenFeedIds.add(id);
+          ids.push(id);
+        }
+      });
       persistSeenSet(state.seenFeedIds);
+      if (updateLastBatch && ids.length) {
+        state.lastBatchIds = new Set(ids);
+        persistLastBatch(ids);
+      }
+    }
+
+    function filterStrictlyUnseen(list, forceShuffle = true) {
+      if (!Array.isArray(list) || !list.length) return [];
+      const seen = state.seenFeedIds || new Set();
+      const lastBatch = state.lastBatchIds || new Set();
+      const uniq = new Set();
+      const unseen = [];
+      for (const v of list) {
+        if (!v || !v.id || uniq.has(v.id)) continue;
+        if (seen.has(v.id) || lastBatch.has(v.id)) continue;
+        uniq.add(v.id);
+        unseen.push(v);
+      }
+      return forceShuffle ? shuffleArr(unseen) : unseen;
     }
 
     function prioritizeUnseen(list, forceShuffle = false) {
-      if (!Array.isArray(list) || !list.length) return [];
-      const seen = state.seenFeedIds || new Set();
-      let unseen = list.filter(v => v && v.id && !seen.has(v.id));
-      let oldOnes = list.filter(v => v && v.id && seen.has(v.id));
-      if (forceShuffle) {
-        unseen = shuffleArr(unseen);
-        oldOnes = shuffleArr(oldOnes);
+      return filterStrictlyUnseen(list, forceShuffle);
+    }
+
+    function bumpRefreshRound() {
+      state.refreshRound = (state.refreshRound || 0) + 1;
+      sSet(REFRESH_ROUND_KEY, String(state.refreshRound));
+      return state.refreshRound;
+    }
+
+    function pickNextTopic(topics, avoid = '') {
+      if (!Array.isArray(topics) || !topics.length) return '__MOST_POPULAR__';
+      const idx = state.refreshRound % topics.length;
+      let q = topics[idx];
+      if (q === avoid && topics.length > 1) {
+        q = topics[(idx + 1) % topics.length];
       }
-      // Se quase tudo já foi visto, renova metade do histórico para continuar trazendo variedade
-      if (unseen.length < 4 && oldOnes.length > 6) {
-        const keep = [...seen].slice(-40);
-        state.seenFeedIds = new Set(keep);
-        persistSeenSet(state.seenFeedIds);
-        return shuffleArr(list);
-      }
-      return unseen.concat(oldOnes);
+      return q;
     }
 
     function getApiCache(cacheKey, maxAgeMs = 5 * 60 * 1000) {
@@ -2231,11 +2267,8 @@
 
     async function loadSmartHome(append = false, isRefresh = false) {
       if (!append) {
-        if (isRefresh) {
-          if (state.videos.length) markVideosSeen(state.videos);
-          state.refreshRound = (state.refreshRound || 0) + 1;
-          sSet(REFRESH_ROUND_KEY, String(state.refreshRound));
-        }
+        if (state.videos.length) markVideosSeen(state.videos, true);
+        if (isRefresh) bumpRefreshRound();
         showLoading();
         state.subCursor = 0;
         state.videos = [];
@@ -2246,12 +2279,14 @@
 
         const collected = [];
         const pool = state.subsChannels.slice();
+        const hiddenSet = typeof getHiddenVideoSet === 'function' ? getHiddenVideoSet() : new Set();
         let batch = [];
         if (pool.length) {
-          if (!append && isRefresh) {
-            const rotated = pool.slice((state.refreshRound * 8) % pool.length).concat(pool.slice(0, (state.refreshRound * 8) % pool.length));
-            batch = shuffleArr(rotated.slice(0, Math.min(12, rotated.length))).slice(0, 8);
-            state.subCursor = 8;
+          if (!append) {
+            const offset = (state.refreshRound * 8) % pool.length;
+            const rotated = pool.slice(offset).concat(pool.slice(0, offset));
+            batch = shuffleArr(rotated.slice(0, Math.min(18, rotated.length))).slice(0, 10);
+            state.subCursor = batch.length;
           } else {
             batch = pool.slice(state.subCursor, state.subCursor + 8);
             state.subCursor += batch.length;
@@ -2267,7 +2302,7 @@
           }).filter(Boolean);
           saveAvatars();
 
-          const perCh = isRefresh ? 8 : 5;
+          const perCh = isRefresh ? 15 : 10;
           const res = await Promise.all(ups.map(u => ytAuth(`playlistItems?part=snippet&playlistId=${encodeURIComponent(u)}&maxResults=${perCh}`).then(x=>x.items||[]).catch(()=>[])));
           res.flat().forEach(it => {
             const vidId = it.snippet?.resourceId?.videoId; if (!vidId) return;
@@ -2283,9 +2318,9 @@
           });
         }
 
-        if (!append && state.tab === 'home') {
+        if (!append && state.tab === 'home' && !isRefresh) {
           try {
-            const likes = await ytAuth('videos?part=snippet,contentDetails,statistics&myRating=like&maxResults=20');
+            const likes = await ytAuth('videos?part=snippet,contentDetails,statistics&myRating=like&maxResults=25');
             (likes.items || []).forEach(it => {
               const chId = it.snippet?.channelId || '';
               collected.push({
@@ -2299,89 +2334,133 @@
           } catch (e) {}
         }
 
-        if (!append && collected.length < 4 && state.tab === 'home') {
-          hideLoading(); fetchVideos('__MOST_POPULAR__', false); return;
+        const currentIds = new Set(state.videos.map(v => v.id));
+        let fresh = collected.filter(v => v && v.id && !currentIds.has(v.id) && !hiddenSet.has(v.id));
+        fresh = filterStrictlyUnseen(fresh, true);
+
+        // Se as inscrições já retornaram poucos vídeos inéditos, busca vídeos novos automaticamente
+        if (!append && fresh.length < 8 && state.tab === 'home') {
+          const extra = await fetchFreshUnseenBatch(HOME_REFRESH_TOPICS, 20 - fresh.length);
+          const freshIds = new Set(fresh.map(v => v.id));
+          extra.forEach(v => { if (!freshIds.has(v.id)) { freshIds.add(v.id); fresh.push(v); } });
         }
 
-        const hiddenSet = typeof getHiddenVideoSet === 'function' ? getHiddenVideoSet() : new Set();
-        const seen = new Set(state.videos.map(v => v.id));
-        let fresh = collected.filter(v => { if (!v.id || seen.has(v.id) || hiddenSet.has(v.id)) return false; seen.add(v.id); return true; });
-        if (isRefresh) {
-          fresh = prioritizeUnseen(fresh, true);
-          markVideosSeen(fresh.slice(0, 12));
-        } else {
-          fresh.sort((a,b) => new Date(b.publishedAt||0) - new Date(a.publishedAt||0));
+        if (!append && fresh.length === 0) {
+          hideLoading();
+          const q = pickNextTopic(HOME_REFRESH_TOPICS, state.currentQuery);
+          await fetchVideos(q, false, true);
+          return;
         }
 
         const enr = await enrich(fresh);
         state.videos = append ? state.videos.concat(enr) : enr;
+        markVideosSeen(enr, !append);
         hideLoading();
         renderFeed(state.videos, append ? enr : null);
         document.getElementById('loadMoreWrap').classList.toggle('hidden', state.subCursor >= state.subsChannels.length);
       } catch (e) {
         hideLoading();
-        if (!append) fetchVideos('__MOST_POPULAR__', false);
+        if (!append) {
+          const q = pickNextTopic(HOME_REFRESH_TOPICS, state.currentQuery);
+          await fetchVideos(q, false, true);
+        }
       }
     }
 
-    async function fetchVideos(query, append = false, bypassCache = false) {
-      if (!append) { state.currentQuery = query; state.nextPageToken = ''; state.videos = []; showLoading(); }
+    async function fetchRawYouTubeQuery(query, pageToken = '', orderOverride = '') {
       const key = getApiKey();
-      const page = append && state.nextPageToken ? `&pageToken=${encodeURIComponent(state.nextPageToken)}` : '';
+      const page = pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : '';
       const isPop = query === '__MOST_POPULAR__';
-      const sOrder = state.searchOrder && state.searchOrder !== 'relevance' ? `&order=${state.searchOrder}` : '';
+      const orderVal = orderOverride || (state.searchOrder && state.searchOrder !== 'relevance' ? state.searchOrder : '');
+      const sOrder = orderVal ? `&order=${orderVal}` : '';
       const sDur = state.searchDur && state.searchDur !== 'any' ? `&videoDuration=${state.searchDur}` : '';
       const url = isPop
-        ? `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=BR&maxResults=25${page}&key=${encodeURIComponent(key)}`
-        : `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&regionCode=BR&maxResults=25${sOrder}${sDur}&q=${encodeURIComponent(query)}${page}&key=${encodeURIComponent(key)}`;
+        ? `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&chart=mostPopular&regionCode=BR&maxResults=50${page}&key=${encodeURIComponent(key)}`
+        : `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&regionCode=BR&maxResults=50${sOrder}${sDur}&q=${encodeURIComponent(query)}${page}&key=${encodeURIComponent(key)}`;
+      const r = await fetch(url);
+      const d = await r.json();
+      if (!r.ok || d.error) throw new Error(d.error?.message || 'Erro');
+      const raw = (d.items || []).map(it => {
+        const vidId = isPop ? it.id : it.id?.videoId; if (!vidId) return null;
+        const chId = it.snippet?.channelId || '';
+        return {
+          id: vidId, channelId: chId, channelAvatar: state.avatars[chId] || '',
+          title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle),
+          views: isPop ? fmtViews(it.statistics?.viewCount) : '',
+          timeAgo: fmtAgo(it.snippet.publishedAt),
+          duration: isPop ? fmtIsoDur(it.contentDetails?.duration) : '',
+          thumbnail: it.snippet.thumbnails?.high?.url || it.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`
+        };
+      }).filter(Boolean);
+      return { raw, nextPageToken: d.nextPageToken || '' };
+    }
 
-      const cacheKey = `q:${query}|o:${state.searchOrder || 'relevance'}|d:${state.searchDur || 'any'}`;
-      if (!append && !bypassCache) {
-        const cached = getApiCache(cacheKey, 5 * 60 * 1000);
-        if (cached && Array.isArray(cached.items) && cached.items.length) {
-          state.nextPageToken = cached.nextPageToken || '';
-          const hiddenSet = getHiddenVideoSet();
-          const list = cached.items.filter(v => !hiddenSet.has(v.id));
-          state.videos = list;
-          hideLoading();
-          if (state.tab === 'music') renderMusicHighlight(list.slice(0, 8));
-          renderFeed(list);
-          document.getElementById('loadMoreWrap').classList.toggle('hidden', !state.nextPageToken);
-          return list;
-        }
+    async function fetchFreshUnseenBatch(topics, targetCount = 18) {
+      const hiddenSet = typeof getHiddenVideoSet === 'function' ? getHiddenVideoSet() : new Set();
+      const collected = [];
+      const localIds = new Set();
+      const orders = ['', 'date', 'viewCount', 'rating'];
+      for (let attempt = 0; attempt < 4 && collected.length < targetCount; attempt++) {
+        bumpRefreshRound();
+        const q = topics[state.refreshRound % topics.length];
+        const ord = q === '__MOST_POPULAR__' ? '' : orders[(state.refreshRound + attempt) % orders.length];
+        try {
+          const { raw } = await fetchRawYouTubeQuery(q, '', ord);
+          const unseen = filterStrictlyUnseen(raw, true).filter(v => !hiddenSet.has(v.id) && !localIds.has(v.id));
+          unseen.forEach(v => { localIds.add(v.id); collected.push(v); });
+        } catch (e) {}
+      }
+      return collected.slice(0, Math.max(targetCount, 12));
+    }
+
+    async function fetchVideos(query, append = false, bypassCache = true) {
+      if (!append) {
+        if (state.videos.length) markVideosSeen(state.videos, true);
+        state.currentQuery = query;
+        state.nextPageToken = '';
+        state.videos = [];
+        showLoading();
       }
       try {
-        const r = await fetch(url);
-        const d = await r.json();
-        if (!r.ok || d.error) throw new Error(d.error?.message || 'Erro');
-        state.nextPageToken = d.nextPageToken || '';
-        const raw = (d.items || []).map(it => {
-          const vidId = isPop ? it.id : it.id?.videoId; if (!vidId) return null;
-          const chId = it.snippet?.channelId || '';
-          return {
-            id: vidId, channelId: chId, channelAvatar: state.avatars[chId] || '',
-            title: dec(it.snippet.title), channel: dec(it.snippet.channelTitle),
-            views: isPop ? fmtViews(it.statistics?.viewCount) : '',
-            timeAgo: fmtAgo(it.snippet.publishedAt),
-            duration: isPop ? fmtIsoDur(it.contentDetails?.duration) : '',
-            thumbnail: it.snippet.thumbnails?.high?.url || it.snippet.thumbnails?.medium?.url || `https://i.ytimg.com/vi/${vidId}/hqdefault.jpg`
-          };
-        }).filter(Boolean);
-        const enr = await enrich(raw);
-        const seen = new Set(state.videos.map(v => v.id));
         const hiddenSet = getHiddenVideoSet();
-        let uniq = enr.filter(v => !seen.has(v.id) && !hiddenSet.has(v.id));
-        if (!append && bypassCache) {
-          uniq = prioritizeUnseen(uniq, true);
-          markVideosSeen(uniq.slice(0, 12));
+        const currentIds = new Set(state.videos.map(v => v.id));
+        const orders = ['', 'date', 'viewCount', 'rating'];
+        const chosenOrder = (!append && query !== '__MOST_POPULAR__' && (!state.searchOrder || state.searchOrder === 'relevance'))
+          ? orders[state.refreshRound % orders.length]
+          : '';
+
+        let collected = [];
+        let pageToken = append ? state.nextPageToken : '';
+        let lastNextToken = '';
+        const maxAttempts = append ? 2 : 4;
+
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          const activeQuery = (attempt === 0 || append)
+            ? query
+            : pickNextTopic(
+                state.tab === 'music' ? MUSIC_REFRESH_TOPICS : (state.tab === 'shorts' ? SHORTS_REFRESH_TOPICS : HOME_REFRESH_TOPICS),
+                query
+              );
+          const ord = activeQuery === '__MOST_POPULAR__' ? '' : (attempt === 0 ? chosenOrder : orders[(state.refreshRound + attempt) % orders.length]);
+          if (attempt > 0 && !append) { bumpRefreshRound(); pageToken = ''; }
+          const res = await fetchRawYouTubeQuery(activeQuery, pageToken, ord);
+          lastNextToken = res.nextPageToken || '';
+          pageToken = lastNextToken;
+          const fresh = filterStrictlyUnseen(res.raw, !append).filter(v => !currentIds.has(v.id) && !hiddenSet.has(v.id));
+          fresh.forEach(v => { currentIds.add(v.id); collected.push(v); });
+          if (collected.length >= 16) break;
+          if (append && !pageToken) break;
         }
-        state.videos = append ? state.videos.concat(uniq) : uniq;
-        if (!append) setApiCache(cacheKey, { items: state.videos, nextPageToken: state.nextPageToken });
+
+        state.nextPageToken = lastNextToken;
+        const enr = await enrich(collected.slice(0, 28));
+        state.videos = append ? state.videos.concat(enr) : enr;
+        markVideosSeen(enr, !append);
         hideLoading();
         if (state.tab === 'music' && !append) renderMusicHighlight(state.videos.slice(0, 8));
-        renderFeed(state.videos, append ? uniq : null);
+        renderFeed(state.videos, append ? enr : null);
         document.getElementById('loadMoreWrap').classList.toggle('hidden', !state.nextPageToken);
-        return uniq;
+        return enr;
       } catch (e) {
         hideLoading();
         if (!append) {
@@ -2505,8 +2584,8 @@
       empty.classList.add('hidden');
       if (appendOnly?.length) feed.insertAdjacentHTML('beforeend', appendOnly.map(fn).join(''));
       else feed.innerHTML = videos.map(fn).join('');
-      if (state.tab === 'home' && state.chipLabel === 'Principal' && videos.length > 0) {
-        try { sSet('dt_instant_home_v1', JSON.stringify(videos.slice(0, 24))); sSet(HOME_CACHE_TS_KEY, String(Date.now())); } catch (e) {}
+      if (videos.length > 0) {
+        markVideosSeen(videos, !appendOnly);
       }
     }
 
@@ -2609,9 +2688,52 @@
       window.scrollTo({ top: 0 });
     }
 
-    const HOME_REFRESH_TOPICS = ['__MOST_POPULAR__', 'novidades brasil youtube', 'musica rap trap brasil', 'gameplay brasil lancamento', 'curiosidades podcasts brasil'];
-    const SHORTS_REFRESH_TOPICS = ['#shorts brasil musica', '#shorts humor brasil', '#shorts anime geek', '#shorts futebol brasil', '#shorts curiosidades'];
-    const MUSIC_REFRESH_TOPICS = ['musica brasil lancamentos', 'rap geek 7mz anirap mhrap', 'trap funk brasil oficial', 'rock pop brasil oficial', 'lofi pagode sertanejo brasil'];
+    const HOME_REFRESH_TOPICS = [
+      '__MOST_POPULAR__',
+      'novidades brasil youtube',
+      'musica rap trap brasil',
+      'gameplay brasil lancamento',
+      'curiosidades podcasts brasil',
+      'tecnologia ciencia brasil',
+      'futebol esportes brasil gols',
+      'humor comedia stand up brasil',
+      'anime geek manga brasil',
+      'filmes series trailers brasil',
+      'documentarios historia brasil',
+      'vlogs viagens mundo brasil',
+      'culinaria receitas faceis brasil',
+      'carros motos review brasil',
+      'musica ao vivo shows brasil',
+      'cortes podcast brasil recentes'
+    ];
+    const SHORTS_REFRESH_TOPICS = [
+      '#shorts brasil musica',
+      '#shorts humor brasil',
+      '#shorts anime geek',
+      '#shorts futebol brasil',
+      '#shorts curiosidades',
+      '#shorts games brasil',
+      '#shorts tecnologia',
+      '#shorts receitas rapidas',
+      '#shorts comedia viral',
+      '#shorts esportes brasil',
+      '#shorts fatos incriveis',
+      '#shorts memes brasil'
+    ];
+    const MUSIC_REFRESH_TOPICS = [
+      'musica brasil lancamentos',
+      'rap geek 7mz anirap mhrap',
+      'trap funk brasil oficial',
+      'rock pop brasil oficial',
+      'lofi pagode sertanejo brasil',
+      'mpb samba brasil ao vivo',
+      'hip hop nacional clipe oficial',
+      'eletronica remix brasil',
+      'acustico voz e violao brasil',
+      'piseiro forro brasil oficial',
+      'indie alternativo brasil',
+      'reggae brasil oficial'
+    ];
 
     async function refreshCurrentFeed() {
       const sp = document.getElementById('ptrSpinner');
@@ -2620,24 +2742,24 @@
       if (sp) sp.classList.add('ptr-spin');
       if (txt) txt.textContent = 'Buscando novos vídeos...';
       if (ind) { ind.style.opacity = '1'; ind.style.transform = 'translate(-50%, 6px)'; }
-      if (state.videos.length) markVideosSeen(state.videos);
-      state.refreshRound = (state.refreshRound || 0) + 1;
-      sSet(REFRESH_ROUND_KEY, String(state.refreshRound));
+      if (state.videos.length) markVideosSeen(state.videos, true);
+      sDel(KEYS.CACHE);
+      bumpRefreshRound();
       try {
         if (state.tab === 'home') {
           if (state.chipLabel === 'Principal' && state.token) {
             await loadSmartHome(false, true);
           } else if (state.chipLabel === 'Principal') {
-            const q = HOME_REFRESH_TOPICS[state.refreshRound % HOME_REFRESH_TOPICS.length];
+            const q = pickNextTopic(HOME_REFRESH_TOPICS, state.currentQuery);
             await fetchVideos(q, false, true);
           } else {
             await fetchVideos(state.currentQuery, false, true);
           }
         } else if (state.tab === 'music') {
-          const q = MUSIC_REFRESH_TOPICS[state.refreshRound % MUSIC_REFRESH_TOPICS.length];
+          const q = pickNextTopic(MUSIC_REFRESH_TOPICS, state.currentQuery);
           await fetchVideos(q, false, true);
         } else if (state.tab === 'shorts') {
-          const q = SHORTS_REFRESH_TOPICS[state.refreshRound % SHORTS_REFRESH_TOPICS.length];
+          const q = pickNextTopic(SHORTS_REFRESH_TOPICS, state.currentQuery);
           await fetchVideos(q, false, true);
         } else if (state.tab === 'subs' && state.token) {
           await loadSmartHome(false, true);
@@ -3154,26 +3276,28 @@
       if (typeof applyImageModeUI === 'function') applyImageModeUI();
       if (typeof updateCaptionsUI === 'function') updateCaptionsUI();
 
-      // Mostra vídeos salvos INSTANTANEAMENTE ao abrir o app (sem tela vazia nem espera)
-      const hadCache = hydrateInstantHomeCache();
-      if (hadCache) {
-        setTimeout(hideAppSplash, 140);
-        // Atualiza silenciosamente se o cache tiver mais de 3 min (não deixa preso nos mesmos vídeos!)
-        const cacheAge = Date.now() - Number(sGet(HOME_CACHE_TS_KEY, '0'));
-        if (cacheAge > 3 * 60 * 1000) {
-          if (state.token) {
-            loadSmartHome(false, true).catch(() => {});
-          } else {
-            state.refreshRound = (state.refreshRound || 0) + 1;
-            sSet(REFRESH_ROUND_KEY, String(state.refreshRound));
-            const q = HOME_REFRESH_TOPICS[state.refreshRound % HOME_REFRESH_TOPICS.length];
-            fetchVideos(q, false, true).catch(() => {});
-          }
+      // Bloqueia TODOS os vídeos da carga anterior para que atualizar a página nunca repita nada
+      try {
+        const prevInstant = JSON.parse(sGet('dt_instant_home_v1', '[]') || '[]');
+        if (Array.isArray(prevInstant) && prevInstant.length) {
+          markVideosSeen(prevInstant, true);
         }
+        sDel('dt_instant_home_v1');
+        sDel(HOME_CACHE_TS_KEY);
+        sDel(KEYS.CACHE);
+      } catch (e) {}
+
+      bumpRefreshRound();
+      state.tab = 'home';
+      state.chipLabel = 'Principal';
+      renderChipsForTab('home');
+      if (state.token) {
+        loadSmartHome(false, true).catch(() => {});
       } else {
-        switchTab('home');
-        setTimeout(hideAppSplash, 480);
+        const q = pickNextTopic(HOME_REFRESH_TOPICS, state.currentQuery);
+        fetchVideos(q, false, true).catch(() => {});
       }
+      setTimeout(hideAppSplash, 360);
 
       const syncOnline = () => {
         document.getElementById('offlineBanner')?.classList.toggle('hidden', navigator.onLine);

@@ -1228,18 +1228,17 @@
         <button onclick="toggleCustomCaptionsEnabled()" id="capEnableSwitch" class="dt-switch on"></button>
       </div>
 
-      <!-- Buscar automático (música) & Importar arquivo (.srt/.vtt) -->
-      <div class="grid grid-cols-2 gap-2 mb-4">
-        <button onclick="autoFetchSyncedLyrics(true)" class="py-2.5 px-3 rounded-xl bg-[#22c55e] text-[#0b0b0c] text-xs font-bold active:scale-95 transition">Buscar letra automática</button>
-        <label class="py-2.5 px-3 rounded-xl bg-white/[0.09] border border-white/10 text-xs font-semibold text-white text-center cursor-pointer active:scale-95 transition">
-          Importar .SRT / .VTT
+      <!-- Importar arquivo (.srt/.vtt/.lrc) -->
+      <div class="mb-4">
+        <label class="block w-full py-2.5 px-3 rounded-xl bg-white/[0.09] border border-white/10 text-xs font-semibold text-white text-center cursor-pointer active:scale-95 transition">
+          Importar arquivo .SRT / .VTT / .LRC
           <input type="file" accept=".srt,.vtt,.lrc,.txt" class="hidden" onchange="importSubtitleFile(event)" />
         </label>
       </div>
 
-      <!-- Aviso: legenda original do YouTube + onde mudar a cor dela -->
-      <div class="mb-3 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-snug">
-        Agora o player usa a <strong>legenda original do YouTube</strong> por padrão (sem letras erradas). Por limitação do iframe do YouTube, a cor da legenda original só muda em <strong>Configurações → Acessibilidade → Legendas</strong> (no celular) ou nas opções de <strong>Legendas/CC</strong> no próprio YouTube. As cores abaixo valem se você importar um arquivo <strong>.SRT/.VTT/.LRC</strong> ou clicar em <strong>Buscar letra automática</strong>.
+      <!-- Aviso honesto sobre legendas no iframe do YouTube -->
+      <div class="mb-3 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 leading-snug">
+        A busca automática de letras foi removida para nunca inventar texto errado. A legenda azul da <strong>Acessibilidade do Android</strong> funciona no app nativo do YouTube, mas o player web embutido (iframe) nem sempre herda essa configuração. As cores abaixo funcionam apenas quando você importa um arquivo <strong>.SRT/.VTT/.LRC</strong> próprio.
       </div>
 
       <!-- Cor do texto -->
@@ -1557,8 +1556,8 @@
       speedIdx: 1,
       tabCache: {},
       playlistsCache: null,
-      captionsOn: false,
-      ytFallbackCc: true,
+      captionsOn: sGet('dt_captions_on', '0') === '1',
+      ytFallbackCc: false,
       repeatOne: false,
       sleepEndsAt: 0,
       sleepInterval: null,
@@ -1757,7 +1756,7 @@
       state.ytPlayer = new YT.Player('ytInner', {
         width: '100%',
         height: '100%',
-        host: 'https://www.youtube-nocookie.com',
+        host: 'https://www.youtube.com',
         videoId,
         playerVars: {
           autoplay: 1,
@@ -1769,7 +1768,7 @@
           iv_load_policy: 3,
           disablekb: 1,
           hl: 'pt',
-          cc_load_policy: 1,
+          cc_load_policy: state.captionsOn ? 1 : 0,
           cc_lang_pref: 'pt',
           origin: location.protocol.startsWith('http') ? location.origin : undefined
         },
@@ -1890,21 +1889,16 @@
     function syncCaptionSourceExclusivity(target = null) {
       const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0 && typeof capStyle !== 'undefined' && !!capStyle.enabled);
       if (hasCustom) {
-        // Tem legenda DomaTube carregada -> desliga a nativa do YouTube para NÃO duplicar
-        state.captionsOn = false;
         disableYouTubeNativeCaptions(target);
-      } else if (typeof capStyle !== 'undefined' && !!capStyle.enabled && state.ytFallbackCc) {
-        // Não achou letra/SRT para este vídeo -> usa a CC nativa do YouTube como reserva
-        state.captionsOn = true;
+      } else if (state.captionsOn) {
         enableYouTubeNativeCaptions(target);
       } else {
-        state.captionsOn = false;
         disableYouTubeNativeCaptions(target);
       }
     }
     function updateCaptionsUI() {
-      const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0);
-      const on = (typeof capStyle !== 'undefined' && !!capStyle.enabled) && (hasCustom || !!state.captionsOn);
+      const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0 && typeof capStyle !== 'undefined' && !!capStyle.enabled);
+      const on = hasCustom || !!state.captionsOn;
       ['ccTopBtn', 'ccFsBtn', 'ccBarBtn'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -1913,8 +1907,8 @@
       const st = document.getElementById('ccSheetStatus');
       if (st) {
         if (!on) st.textContent = 'Desativada';
-        else if (hasCustom) st.textContent = 'Legenda DomaTube ativa';
-        else st.textContent = 'CC do YouTube (reserva)';
+        else if (hasCustom) st.textContent = 'Legenda importada ativa';
+        else st.textContent = 'Legenda do YouTube ativa';
         st.classList.toggle('text-[#22c55e]', on);
         st.classList.toggle('text-neutral-400', !on);
       }
@@ -1924,33 +1918,26 @@
       updateCaptionsUI();
     }
     function toggleCaptions() {
-      if (typeof capStyle === 'undefined') return;
-      const hasCustom = Array.isArray(capCues) && capCues.length > 0;
-      const isCurrentlyOn = !!capStyle.enabled && (hasCustom || !!state.captionsOn);
-      if (isCurrentlyOn) {
-        capStyle.enabled = false;
-        state.captionsOn = false;
-        disableYouTubeNativeCaptions();
+      const hasCustom = (typeof capCues !== 'undefined' && Array.isArray(capCues) && capCues.length > 0);
+      if (hasCustom && typeof capStyle !== 'undefined') {
+        capStyle.enabled = !capStyle.enabled;
         saveCapStyle();
         applyCapStyleToDOM();
+        disableYouTubeNativeCaptions();
         updateCaptionsUI();
-        toast('Legendas desativadas');
-      } else {
-        capStyle.enabled = true;
-        saveCapStyle();
-        if (hasCustom) {
-          disableYouTubeNativeCaptions();
-          applyCapStyleToDOM();
-          updateCaptionsUI();
-          toast('Legenda DomaTube ativada');
-        } else {
-          state.ytFallbackCc = true;
-          enableYouTubeNativeCaptions();
-          applyCapStyleToDOM();
-          updateCaptionsUI();
-          toast('Legenda original do YouTube ativada');
-        }
+        toast(capStyle.enabled ? 'Legenda importada ativada' : 'Legenda desativada');
+        return;
       }
+      state.captionsOn = !state.captionsOn;
+      sSet('dt_captions_on', state.captionsOn ? '1' : '0');
+      if (state.captionsOn) {
+        enableYouTubeNativeCaptions();
+        toast('Legenda do YouTube ativada');
+      } else {
+        disableYouTubeNativeCaptions();
+        toast('Legenda do YouTube desativada');
+      }
+      updateCaptionsUI();
     }
 
     function syncSpeedUI() {
@@ -4630,67 +4617,14 @@
       capLastIdx = -1;
       capSourceName = '';
       document.getElementById('dtCustomCaptionOverlay')?.classList.add('hidden');
-      // Usa a legenda original do YouTube por padrão (precisa e sincronizada).
-      // A busca de letra (lrclib.net) fica só manual no botão de Legenda Pro.
-      if (capStyle.enabled && state.ytFallbackCc) {
-        state.captionsOn = true;
-        enableYouTubeNativeCaptions();
-      } else {
-        state.captionsOn = false;
-        disableYouTubeNativeCaptions();
-      }
-      updateCapSourceStatus('Usando legenda original do YouTube');
+      if (state.captionsOn) enableYouTubeNativeCaptions();
+      else disableYouTubeNativeCaptions();
+      updateCapSourceStatus(state.captionsOn ? 'Legenda do YouTube ativada' : 'Legenda desativada');
       updateCaptionsUI();
     }
 
-    async function autoFetchSyncedLyrics(showToast = false) {
-      const v = state.currentVideo;
-      if (!v) return;
-      const variants = buildTrackQueryVariants(v.title, v.channel);
-      if (!variants.length) return;
-      if (showToast) { updateCapSourceStatus('Buscando letra sincronizada...'); toast('Buscando letra sincronizada...'); }
-      try {
-        let match = null;
-        let usedQ = variants[0];
-        for (const q of variants) {
-          if (state.currentVideo?.id !== v.id) return;
-          const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`);
-          if (!res.ok) continue;
-          const list = await res.json();
-          const found = (list || []).find(it => it && it.syncedLyrics);
-          if (found) { match = found; usedQ = q; break; }
-        }
-        if (state.currentVideo?.id !== v.id) return;
-        if (match && match.syncedLyrics) {
-          capCues = parseLRC(match.syncedLyrics);
-          capSourceName = `Letra auto: ${match.trackName || usedQ}`;
-          capLastIdx = -1;
-          disableYouTubeNativeCaptions();
-          state.captionsOn = false;
-          updateCapSourceStatus();
-          updateCaptionsUI();
-          if (showToast) toast('Letra sincronizada carregada (YouTube CC desligada)!');
-        } else {
-          // Sem letra sincronizada -> ativa CC nativa do YouTube automaticamente como reserva
-          if (capStyle.enabled && state.ytFallbackCc) {
-            state.captionsOn = true;
-            enableYouTubeNativeCaptions();
-            updateCapSourceStatus('Sem letra para este vídeo — usando CC do YouTube');
-            updateCaptionsUI();
-          } else {
-            updateCapSourceStatus('Não achamos letra automática — importe um .SRT/.VTT');
-          }
-          if (showToast) toast('Sem letra DomaTube — usando CC do YouTube se disponível');
-        }
-      } catch (e) {
-        if (capStyle.enabled && state.ytFallbackCc && state.currentVideo?.id === v.id) {
-          state.captionsOn = true;
-          enableYouTubeNativeCaptions();
-          updateCapSourceStatus('Sem letra disponível — usando CC do YouTube');
-          updateCaptionsUI();
-        }
-        if (showToast) toast('Erro ao buscar letra — usando CC do YouTube');
-      }
+    async function autoFetchSyncedLyrics() {
+      // Removido para nunca inventar letras erradas. Use arquivos .SRT/.VTT/.LRC ou a legenda CC do YouTube.
     }
 
     function importSubtitleFile(event) {
@@ -4738,7 +4672,9 @@
       capLastIdx = -1;
       capSourceName = '';
       document.getElementById('dtCustomCaptionOverlay')?.classList.add('hidden');
+      syncCaptionSourceExclusivity();
       updateCapSourceStatus();
+      updateCaptionsUI();
       toast('Legenda removida');
     }
 
@@ -4851,7 +4787,7 @@
       document.getElementById('shortChannel').textContent = v.channel || '';
       const mount = document.getElementById('shortsFrameMount');
       if (mount) {
-        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(v.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
+        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(v.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
       }
       addHistory(v);
       pushDtHistory('shorts');
@@ -4872,7 +4808,7 @@
       document.getElementById('shortChannel').textContent = next.channel || '';
       const mount = document.getElementById('shortsFrameMount');
       if (mount) {
-        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(next.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(next.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
+        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${encodeURIComponent(next.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(next.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
       }
       addHistory(next);
     }

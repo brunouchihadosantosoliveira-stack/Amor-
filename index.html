@@ -924,8 +924,8 @@
           <div id="fsTapToShow" onclick="toggleFsControls()" class="absolute inset-x-0 top-0 bottom-0 z-[28]" style="background: transparent;"></div>
           <div id="fsFeedbackPill" class="pointer-events-none hidden absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 px-4 py-2 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-white text-sm font-semibold shadow-lg"></div>
           <!-- DOMATUBE LEGENDAS OVERLAY (COR E ESTILO PRÓPRIOS) -->
-          <div id="dtCustomCaptionOverlay" class="pointer-events-none hidden absolute inset-x-3 z-[22] flex justify-center text-center" style="bottom: 10%;">
-            <span id="dtCustomCaptionText" class="px-3 py-1 rounded-lg font-semibold leading-snug max-w-[92%] break-words" style="color: #facc15; background: rgba(0,0,0,0.72); font-size: 14px; text-shadow: 0 1px 3px rgba(0,0,0,0.9);"></span>
+          <div id="dtCustomCaptionOverlay" class="pointer-events-none hidden absolute inset-x-3 z-[22] flex justify-center text-center transition-all duration-150" style="bottom: 8%;">
+            <span id="dtCustomCaptionText" class="px-3.5 py-1.5 rounded-lg font-bold leading-snug max-w-[92%] break-words tracking-[0.01em]" style="color: #facc15; background: rgba(0,0,0,0.72); font-size: 14px; text-shadow: 0 1px 4px rgba(0,0,0,0.95); backdrop-filter: blur(2px);"></span>
           </div>
           <div id="exitCssFsBtn" class="absolute top-3 right-3 z-30 items-center gap-2">
             <button onclick="toggleFsFill()" id="fsFillBtn" aria-label="Ajustar tela cheia" title="Alternar Original / Ponta a ponta / Zoom" class="fs-mode-badge fs-pill-active">
@@ -1237,17 +1237,27 @@
         </label>
       </div>
 
+      <!-- Aviso: somente a Legenda DomaTube fica ativa -->
+      <div class="mb-3 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-200 leading-snug">
+        A legenda nativa do YouTube foi desativada para não duplicar embaixo. Só a <strong>Legenda DomaTube</strong> aparece no vídeo com a cor, tamanho, fundo e posição que você escolher.
+      </div>
+
       <!-- Cor do texto -->
-      <p class="text-xs font-semibold text-neutral-400 mb-2">Cor da legenda</p>
+      <div class="flex items-center justify-between mb-2">
+        <p class="text-xs font-semibold text-neutral-400">Cor da legenda</p>
+        <span id="capColorHexLabel" class="text-[11px] font-mono text-neutral-300 uppercase">#facc15</span>
+      </div>
       <div class="flex items-center gap-2.5 mb-4 flex-wrap">
-        <button type="button" data-color="#ffffff" onclick="setCaptionStyle({color:'#ffffff'})" class="cap-swatch" style="background:#ffffff" aria-label="Branco"></button>
-        <button type="button" data-color="#facc15" onclick="setCaptionStyle({color:'#facc15'})" class="cap-swatch active" style="background:#facc15" aria-label="Amarelo"></button>
-        <button type="button" data-color="#22c55e" onclick="setCaptionStyle({color:'#22c55e'})" class="cap-swatch" style="background:#22c55e" aria-label="Verde"></button>
-        <button type="button" data-color="#38bdf8" onclick="setCaptionStyle({color:'#38bdf8'})" class="cap-swatch" style="background:#38bdf8" aria-label="Ciano"></button>
-        <button type="button" data-color="#f472b6" onclick="setCaptionStyle({color:'#f472b6'})" class="cap-swatch" style="background:#f472b6" aria-label="Rosa"></button>
-        <button type="button" data-color="#fb923c" onclick="setCaptionStyle({color:'#fb923c'})" class="cap-swatch" style="background:#fb923c" aria-label="Laranja"></button>
-        <label class="w-[30px] h-[30px] rounded-full border border-white/25 overflow-hidden cursor-pointer flex items-center justify-center bg-gradient-to-tr from-pink-500 via-yellow-400 to-cyan-400" title="Escolher qualquer cor">
-          <input type="color" id="capCustomColorInput" value="#facc15" class="opacity-0 w-0 h-0" oninput="setCaptionStyle({color:this.value})" />
+        <button type="button" data-color="#ffffff" onclick="setCaptionStyle({color:'#ffffff'}, true)" class="cap-swatch" style="background:#ffffff" aria-label="Branco"></button>
+        <button type="button" data-color="#facc15" onclick="setCaptionStyle({color:'#facc15'}, true)" class="cap-swatch active" style="background:#facc15" aria-label="Amarelo"></button>
+        <button type="button" data-color="#22c55e" onclick="setCaptionStyle({color:'#22c55e'}, true)" class="cap-swatch" style="background:#22c55e" aria-label="Verde"></button>
+        <button type="button" data-color="#38bdf8" onclick="setCaptionStyle({color:'#38bdf8'}, true)" class="cap-swatch" style="background:#38bdf8" aria-label="Ciano"></button>
+        <button type="button" data-color="#f472b6" onclick="setCaptionStyle({color:'#f472b6'}, true)" class="cap-swatch" style="background:#f472b6" aria-label="Rosa"></button>
+        <button type="button" data-color="#fb923c" onclick="setCaptionStyle({color:'#fb923c'}, true)" class="cap-swatch" style="background:#fb923c" aria-label="Laranja"></button>
+        <button type="button" data-color="#ef4444" onclick="setCaptionStyle({color:'#ef4444'}, true)" class="cap-swatch" style="background:#ef4444" aria-label="Vermelho"></button>
+        <button type="button" data-color="#a855f7" onclick="setCaptionStyle({color:'#a855f7'}, true)" class="cap-swatch" style="background:#a855f7" aria-label="Roxo"></button>
+        <label id="capCustomColorLabel" class="relative w-[30px] h-[30px] rounded-full border-2 border-white/25 overflow-hidden cursor-pointer flex items-center justify-center bg-gradient-to-tr from-pink-500 via-yellow-400 to-cyan-400" title="Escolher qualquer cor">
+          <input type="color" id="capCustomColorInput" value="#facc15" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" oninput="setCaptionStyle({color:this.value}, false)" onchange="setCaptionStyle({color:this.value}, true)" aria-label="Escolher qualquer cor" />
         </label>
       </div>
 
@@ -1746,19 +1756,41 @@
       state.ytPlayer = new YT.Player('ytInner', {
         width: '100%',
         height: '100%',
+        host: 'https://www.youtube-nocookie.com',
         videoId,
         playerVars: {
-          autoplay: 1, playsinline: 1, controls: 0, fs: 0, rel: 0, modestbranding: 1, iv_load_policy: 3, hl: 'pt', cc_lang_pref: 'pt', cc_load_policy: state.captionsOn ? 1 : 0,
+          autoplay: 1,
+          playsinline: 1,
+          controls: 0,
+          fs: 0,
+          rel: 0,
+          modestbranding: 1,
+          iv_load_policy: 3,
+          disablekb: 1,
+          hl: 'pt',
+          cc_load_policy: 0,
           origin: location.protocol.startsWith('http') ? location.origin : undefined
         },
         events: {
           onReady: (ev) => {
-            try { ev.target.setPlaybackQuality(state.quality); ev.target.setPlaybackRate(SPEEDS[state.speedIdx]); applyCaptionsToPlayer(); ev.target.playVideo(); } catch (e) {}
+            try {
+              ev.target.setPlaybackQuality(state.quality);
+              ev.target.setPlaybackRate(SPEEDS[state.speedIdx]);
+              disableYouTubeNativeCaptions(ev.target);
+              ev.target.playVideo();
+            } catch (e) {}
             setPlayIcon(true);
             startProgLoop();
           },
+          onApiChange: (ev) => {
+            disableYouTubeNativeCaptions(ev?.target);
+          },
           onStateChange: (ev) => {
-            if (ev.data === YT.PlayerState.PLAYING) { setPlayIcon(true); startProgLoop(); }
+            if (ev.data === YT.PlayerState.PLAYING) {
+              disableYouTubeNativeCaptions(ev.target);
+              setPlayIcon(true);
+              startProgLoop();
+            }
             else if (ev.data === YT.PlayerState.PAUSED) setPlayIcon(false);
             else if (ev.data === YT.PlayerState.ENDED) { if (state.repeatOne) { try { ev.target.seekTo(0, true); ev.target.playVideo(); } catch (e) {} } else { setPlayIcon(false); if (state.autoplay) playNextInQueue(); } }
             else if (ev.data === YT.PlayerState.BUFFERING) { setPlayIcon(true); }
@@ -1794,7 +1826,7 @@
             saveResumePos(state.currentVideo.id, Math.floor(cur), Math.floor(dur));
           }
         } catch (e) {}
-      }, 450);
+      }, 200);
     }
 
     function setPlayIcon(playing) {
@@ -1839,8 +1871,16 @@
         ? '<path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>'
         : '<path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>';
     }
+    function disableYouTubeNativeCaptions(target = null) {
+      const p = target || state.ytPlayer;
+      if (!p) return;
+      try { p.setOption?.('captions', 'track', {}); } catch (e) {}
+      try { p.setOption?.('cc', 'track', {}); } catch (e) {}
+      try { p.unloadModule?.('captions'); } catch (e) {}
+      try { p.unloadModule?.('cc'); } catch (e) {}
+    }
     function updateCaptionsUI() {
-      const on = !!state.captionsOn;
+      const on = (typeof capStyle !== 'undefined' && !!capStyle.enabled);
       ['ccTopBtn', 'ccFsBtn', 'ccBarBtn'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -1848,40 +1888,31 @@
       });
       const st = document.getElementById('ccSheetStatus');
       if (st) {
-        st.textContent = on ? 'Ativadas' : 'Desativadas';
+        st.textContent = on ? 'Legenda DomaTube ativa' : 'Desativada';
         st.classList.toggle('text-[#22c55e]', on);
         st.classList.toggle('text-neutral-400', !on);
       }
     }
     function applyCaptionsToPlayer() {
-      if (!state.ytPlayer) return;
-      try {
-        if (state.captionsOn) {
-          state.ytPlayer.loadModule?.('captions');
-          state.ytPlayer.setOption?.('captions', 'track', { languageCode: 'pt' });
-        } else {
-          state.ytPlayer.unloadModule?.('captions');
-          state.ytPlayer.setOption?.('captions', 'track', {});
-        }
-      } catch (e) {}
+      // Sempre mantém a legenda nativa do YouTube desligada para só aparecer a legenda DomaTube
+      state.captionsOn = false;
+      sSet('dt_captions_on', '0');
+      disableYouTubeNativeCaptions();
     }
     function toggleCaptions() {
-      state.captionsOn = !state.captionsOn;
-      sSet('dt_captions_on', state.captionsOn ? '1' : '0');
-      updateCaptionsUI();
-      applyCaptionsToPlayer();
-      const w = document.getElementById('videoStageWrapper');
-      if (state.captionsOn && w && w.classList.contains('fs-fill-mode')) {
-        w.classList.remove('fs-fill-mode');
-        w.classList.add('fs-stretch-mode');
-        const fBtn = document.getElementById('fsFillBtn');
-        const fLbl = document.getElementById('fsFillLabel');
-        if (fBtn) fBtn.classList.add('fs-pill-active');
-        if (fLbl) fLbl.textContent = 'Ponta a ponta';
-        toast('Legenda ativada — modo Ponta a ponta');
+      disableYouTubeNativeCaptions();
+      if (typeof capStyle !== 'undefined') {
+        capStyle.enabled = !capStyle.enabled;
+        saveCapStyle();
+        applyCapStyleToDOM();
+        updateCaptionsUI();
+        if (capStyle.enabled && (!capCues || !capCues.length) && state.currentVideo) {
+          autoFetchSyncedLyrics(false);
+        }
+        toast(capStyle.enabled ? 'Legenda DomaTube ativada' : 'Legenda DomaTube desativada');
         return;
       }
-      toast(state.captionsOn ? 'Legenda ativada (se disponível no vídeo)' : 'Legenda desativada');
+      toast('Use o botão Legenda Pro para configurar');
     }
 
     function syncSpeedUI() {
@@ -4407,37 +4438,59 @@
       const tx = document.getElementById('dtCustomCaptionText');
       const pv = document.getElementById('capPreviewText');
       const sw = document.getElementById('capEnableSwitch');
+      const hexLbl = document.getElementById('capColorHexLabel');
+      const customLbl = document.getElementById('capCustomColorLabel');
+      const colorVal = String(capStyle.color || '#facc15');
       if (sw) sw.classList.toggle('on', !!capStyle.enabled);
       if (ov) ov.style.bottom = capStyle.pos || '10%';
+      if (hexLbl) hexLbl.textContent = colorVal.toUpperCase();
       const shadow = capStyle.bg === 'transparent'
         ? '0 0 4px #000, 0 2px 6px #000, 1px 1px 0 #000, -1px -1px 0 #000'
         : '0 1px 3px rgba(0,0,0,0.85)';
       [tx, pv].forEach(el => {
         if (!el) return;
-        el.style.color = capStyle.color;
-        el.style.background = capStyle.bg;
-        el.style.fontSize = `${capStyle.size}px`;
-        el.style.textShadow = shadow;
+        el.style.setProperty('color', colorVal, 'important');
+        el.style.setProperty('background', capStyle.bg, 'important');
+        el.style.setProperty('font-size', `${capStyle.size}px`, 'important');
+        el.style.setProperty('text-shadow', shadow, 'important');
       });
-      document.querySelectorAll('.cap-swatch').forEach(b => b.classList.toggle('active', b.dataset.color?.toLowerCase() === String(capStyle.color).toLowerCase()));
+      let matchedPreset = false;
+      document.querySelectorAll('.cap-swatch').forEach(b => {
+        const isMatch = b.dataset.color?.toLowerCase() === colorVal.toLowerCase();
+        if (isMatch) matchedPreset = true;
+        b.classList.toggle('active', isMatch);
+      });
+      if (customLbl) {
+        customLbl.classList.toggle('active', !matchedPreset);
+        customLbl.style.borderColor = matchedPreset ? 'rgba(255,255,255,0.25)' : '#ffffff';
+        customLbl.style.boxShadow = matchedPreset ? 'none' : '0 0 0 2px #22c55e';
+      }
       document.querySelectorAll('.cap-bg-btn').forEach(b => b.classList.toggle('fs-pill-active', b.dataset.bg === capStyle.bg));
       document.querySelectorAll('.cap-size-btn').forEach(b => b.classList.toggle('fs-pill-active', Number(b.dataset.size) === Number(capStyle.size)));
       document.querySelectorAll('.cap-pos-btn').forEach(b => b.classList.toggle('fs-pill-active', b.dataset.pos === capStyle.pos));
       const inp = document.getElementById('capCustomColorInput');
-      if (inp && /^#[0-9a-f]{6}$/i.test(capStyle.color)) inp.value = capStyle.color;
+      if (inp && /^#[0-9a-f]{6}$/i.test(colorVal)) inp.value = colorVal;
       if (!capStyle.enabled || !capCues.length) ov?.classList.add('hidden');
     }
 
-    function setCaptionStyle(patch) {
+    function setCaptionStyle(patch, showToast = false) {
+      if (patch && patch.color && !capStyle.enabled) {
+        patch = Object.assign({}, patch, { enabled: true });
+      }
       capStyle = Object.assign({}, capStyle, patch);
       saveCapStyle();
       applyCapStyleToDOM();
+      if (showToast && patch && patch.color) {
+        toast(`Cor da legenda: ${String(patch.color).toUpperCase()}`);
+      }
     }
 
     function toggleCustomCaptionsEnabled() {
       capStyle.enabled = !capStyle.enabled;
       saveCapStyle();
       applyCapStyleToDOM();
+      updateCaptionsUI();
+      disableYouTubeNativeCaptions();
       toast(capStyle.enabled ? 'Legenda DomaTube ativada' : 'Legenda DomaTube desativada');
     }
 
@@ -4615,6 +4668,9 @@
       if (idx !== capLastIdx) {
         capLastIdx = idx;
         tx.textContent = capCues[idx].text;
+        tx.style.setProperty('color', String(capStyle.color || '#facc15'), 'important');
+        tx.style.setProperty('background', capStyle.bg, 'important');
+        tx.style.setProperty('font-size', `${capStyle.size}px`, 'important');
       }
       ov.classList.remove('hidden');
     }
@@ -4704,7 +4760,7 @@
       document.getElementById('shortChannel').textContent = v.channel || '';
       const mount = document.getElementById('shortsFrameMount');
       if (mount) {
-        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&loop=1&playlist=${encodeURIComponent(v.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
+        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(v.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
       }
       addHistory(v);
       pushDtHistory('shorts');
@@ -4725,7 +4781,7 @@
       document.getElementById('shortChannel').textContent = next.channel || '';
       const mount = document.getElementById('shortsFrameMount');
       if (mount) {
-        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube.com/embed/${encodeURIComponent(next.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&loop=1&playlist=${encodeURIComponent(next.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
+        mount.innerHTML = `<iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(next.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3&cc_load_policy=0&loop=1&playlist=${encodeURIComponent(next.id)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen frameborder="0"></iframe>`;
       }
       addHistory(next);
     }
